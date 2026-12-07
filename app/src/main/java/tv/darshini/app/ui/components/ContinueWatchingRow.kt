@@ -68,20 +68,24 @@ fun ContinueWatchingRow(
         }
 
         LazyRow(
-            modifier = Modifier.focusRestorer(),
-            contentPadding = PaddingValues(horizontal = 20.dp),
+            modifier = Modifier.endOfShelfStop().focusRestorer(),
+            // Vertical padding leaves room for the focused tile's scale-up, so it no longer covers the title.
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val rowId = title ?: "continue_watching"
             items(
                 items = items,
                 key = { it.id },
                 contentType = { it.contentType }
             ) { history ->
-                ContinueWatchingTile(
-                    history = history,
-                    onClick = { onItemClick(history) },
-                    onLongClick = onItemLongClick?.let { handler -> { handler(history) } }
-                )
+                Box(modifier = Modifier.shelfFocusMemory(row = rowId, item = history.id.toString())) {
+                    ContinueWatchingTile(
+                        history = history,
+                        onClick = { onItemClick(history) },
+                        onLongClick = onItemLongClick?.let { handler -> { handler(history) } }
+                    )
+                }
             }
         }
     }

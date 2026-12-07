@@ -1,5 +1,9 @@
 package tv.darshini.app.ui.screens.search
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.annotation.StringRes
 import tv.darshini.app.ui.interaction.TvClickableSurface
 
@@ -884,13 +888,27 @@ private fun SearchHeroPanel(
                     .height(52.dp)
             )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tabFocusRequesters = remember { SearchTab.values().associateWith { FocusRequester() } }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .focusProperties {
+                        // Coming down from the search field lands on the selected filter, not whichever
+                        // pill happens to sit under the middle of the (full-width) field.
+                        onEnter = { tabFocusRequesters[selectedTab]?.requestFocus() }
+                        // RIGHT past the last pill used to jump up to the top-bar star.
+                        onExit = {
+                            if (requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
+                        }
+                    }
+                    .focusGroup()
+            ) {
                 items(SearchTab.values().toList(), key = { it.name }) { tab ->
                     SearchPill(
                         text = stringResource(tab.titleRes),
                         selected = tab == selectedTab,
                         onClick = { onTabSelected(tab) },
-                        modifier = Modifier.semantics {
+                        modifier = Modifier.focusRequester(tabFocusRequesters.getValue(tab)).semantics {
                             selected = tab == selectedTab
                             if (tab == selectedTab) {
                                 stateDescription = selectedStateLabel

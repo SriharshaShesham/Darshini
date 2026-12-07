@@ -401,6 +401,8 @@ private fun SeriesVodContent(
         else -> 300.dp
     }
     var showCategoryPicker by remember { mutableStateOf(false) }
+    // Which top chip was pressed last, so Back out of a category returns focus to it.
+    var lastActionChipKey by rememberSaveable { mutableStateOf<String?>(null) }
     val favoriteSeries = uiState.seriesByCategory[uiState.favoriteCategoryName].orEmpty()
     val continueSeries = uiState.libraryLensRows[SeriesLibraryLens.CONTINUE].orEmpty()
     val freshSeries = uiState.libraryLensRows[SeriesLibraryLens.FRESH].orEmpty()
@@ -600,6 +602,8 @@ private fun SeriesVodContent(
                         modifier = Modifier
                             .padding(top = 2.dp, bottom = 6.dp),
                         firstItemFocusRequester = if (restoreTargetId == null) initialFocusRequester else null,
+                        focusAnchorKey = lastActionChipKey,
+                        onActionUsed = { lastActionChipKey = it },
                     )
                 }
                 if (continueWatching.isNotEmpty()) {

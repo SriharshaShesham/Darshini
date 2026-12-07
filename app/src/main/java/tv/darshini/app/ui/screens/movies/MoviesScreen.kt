@@ -285,7 +285,7 @@ fun MoviesScreen(
                 },
                 onOpenFresh = {
                     viewModel.setSelectedLibraryFilterType(LibraryFilterType.RECENTLY_UPDATED)
-                    viewModel.setSelectedLibrarySortBy(LibrarySortBy.RELEASE)
+                    viewModel.setSelectedLibrarySortBy(LibrarySortBy.UPDATED)
                     viewModel.selectFullLibraryBrowse()
                 },
                 onLoadMore = viewModel::loadMoreSelectedCategory,
@@ -406,6 +406,8 @@ private fun MoviesVodContent(
         else -> 300.dp
     }
     var showCategoryPicker by remember { mutableStateOf(false) }
+    // Which top chip was pressed last, so Back out of a category returns focus to it.
+    var lastActionChipKey by rememberSaveable { mutableStateOf<String?>(null) }
     val favoriteMovies = uiState.moviesByCategory[uiState.favoriteCategoryName].orEmpty()
     val freshMovies = uiState.libraryLensRows[MovieLibraryLens.FRESH].orEmpty()
     val topRatedMovies = uiState.libraryLensRows[MovieLibraryLens.TOP_RATED].orEmpty()
@@ -608,6 +610,8 @@ private fun MoviesVodContent(
                         // restore target — otherwise focus restore would land here instead of the
                         // movie card the user came back to.
                         firstItemFocusRequester = if (restoreTargetId == null) initialFocusRequester else null,
+                        focusAnchorKey = lastActionChipKey,
+                        onActionUsed = { lastActionChipKey = it },
                     )
                 }
                 if (continueWatching.isNotEmpty()) {

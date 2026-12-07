@@ -54,6 +54,8 @@ import android.content.res.AssetManager
 import android.content.res.Resources
 import android.speech.RecognizerIntent
 import kotlinx.coroutines.flow.MutableStateFlow
+import tv.darshini.app.tv.LauncherIntents
+import tv.darshini.app.tv.LauncherIntents.Companion.launcherTarget
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -87,6 +89,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var launcherRecommendationsManager: LauncherRecommendationsManager
+
+    @Inject
+    lateinit var launcherIntents: LauncherIntents
 
     @Inject
     lateinit var tvInputChannelSyncManager: TvInputChannelSyncManager
@@ -344,6 +349,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleExternalIntent(intent: Intent?) {
+        val launcherTarget = intent?.launcherTarget()
+        if (launcherTarget != null) {
+            // A home-screen card: it carries only ids, so look the title up before opening the player.
+            lifecycleScope.launch {
+                val request = runCatching { launcherIntents.resolve(launcherTarget) }
+                    .onFailure { Log.w("LauncherIntents", "Could not resolve $launcherTarget", it) }
+                    .getOrNull()
+                _externalNavigationRequestFlow.value = when {
+                    request != null -> ExternalNavigationRequest.Player(request)
+                    launcherTarget is LauncherIntents.Target.Movie ->
+                        ExternalNavigationRequest.Destination(ExternalDestination.MovieDetail(launcherTarget.movieId))
+                    else -> ExternalNavigationRequest.Destination(ExternalDestination.Home)
+                }
+            }
+            return
+        }
         val request = intent?.toExternalNavigationRequest() ?: return
         _externalNavigationRequestFlow.value = request
     }

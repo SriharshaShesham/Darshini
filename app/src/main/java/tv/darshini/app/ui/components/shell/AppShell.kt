@@ -318,6 +318,8 @@ fun AppScreenScaffold(
             )
             val contentPaneFocusRequester = remember { FocusRequester() }
             var fallbackFocusBounce by remember { mutableIntStateOf(0) }
+            // Plain holder, not state: read from the effect, never drives composition.
+            val sinkHasFocus = remember { booleanArrayOf(false) }
             LaunchedEffect(fallbackFocusBounce) {
                 if (fallbackFocusBounce > 0) {
                     android.util.Log.d("FocusDebug", "Sink caught fallback focus; bouncing into content")
@@ -326,7 +328,13 @@ fun AppScreenScaffold(
                     // switch). A failed single shot left focus parked on this invisible sink, one
                     // D-pad press away from the rail — which is what looked like "focus jumped to
                     // the sidebar".
-                    contentPaneFocusRequester.requestFocusWithRetries(tag = "FocusDebug", target = "Content pane")
+                    // Only while focus is still parked here: if the screen restored focus itself in the
+                    // meantime (e.g. Back to the chip that was last used), leave it where it is.
+                    contentPaneFocusRequester.requestFocusWithRetries(
+                        tag = "FocusDebug",
+                        target = "Content pane",
+                        stillWanted = { sinkHasFocus[0] }
+                    )
                 }
             }
             Row(modifier = Modifier.fillMaxSize()) {
@@ -339,7 +347,10 @@ fun AppScreenScaffold(
                 Box(
                     modifier = Modifier
                         .size(1.dp)
-                        .onFocusChanged { if (it.isFocused) fallbackFocusBounce++ }
+                        .onFocusChanged {
+                            sinkHasFocus[0] = it.isFocused
+                            if (it.isFocused) fallbackFocusBounce++
+                        }
                         .focusTarget()
                 )
                 DestinationRail(
@@ -511,9 +522,14 @@ fun DetailScreenRailScaffold(
     )
     val contentPaneFocusRequester = remember { FocusRequester() }
     var fallbackFocusBounce by remember { mutableIntStateOf(0) }
+    val sinkHasFocus = remember { booleanArrayOf(false) }
     LaunchedEffect(fallbackFocusBounce) {
         if (fallbackFocusBounce > 0) {
-            contentPaneFocusRequester.requestFocusWithRetries(tag = "FocusDebug", target = "Detail content pane")
+            contentPaneFocusRequester.requestFocusWithRetries(
+                tag = "FocusDebug",
+                target = "Detail content pane",
+                stillWanted = { sinkHasFocus[0] }
+            )
         }
     }
     Row(modifier = modifier.fillMaxSize()) {
@@ -521,7 +537,10 @@ fun DetailScreenRailScaffold(
         Box(
             modifier = Modifier
                 .size(1.dp)
-                .onFocusChanged { if (it.isFocused) fallbackFocusBounce++ }
+                .onFocusChanged {
+                    sinkHasFocus[0] = it.isFocused
+                    if (it.isFocused) fallbackFocusBounce++
+                }
                 .focusTarget()
         )
         DestinationRail(
@@ -601,12 +620,15 @@ private fun TopNavigationBar(
     val focusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     
     Surface(
-        modifier = modifier.focusProperties {
-            onEnter = {
-                val activeItem = findActiveDestinationItem(items, currentRoute)
-                focusRequesters[activeItem?.route] ?: FocusRequester.Default
+        modifier = modifier
+            .focusProperties {
+                // Compose 1.8 onEnter returns Unit: redirect by requesting focus, not by returning a requester.
+                onEnter = {
+                    val activeItem = findActiveDestinationItem(items, currentRoute)
+                    focusRequesters[activeItem?.route]?.requestFocus()
+                }
             }
-        },
+            .focusGroup(),
         shape = RoundedCornerShape(18.dp),
         colors = SurfaceDefaults.colors(containerColor = AppColors.Surface.copy(alpha = 0.9f))
     ) {
@@ -1073,11 +1095,19 @@ private fun DestinationRail(
             )
             .padding(start = 0.dp, top = spacing.safeTop, bottom = spacing.safeBottom)
             .focusProperties {
+                // Enter on the screen you are on, not whichever icon happens to be nearest.
+                // Compose 1.8 onEnter returns Unit: redirect by requesting focus, not by returning a requester.
                 onEnter = {
                     val activeItem = findActiveDestinationItem(items, currentRoute)
-                    focusRequesters[activeItem?.route] ?: FocusRequester.Default
+                    focusRequesters[activeItem?.route]?.requestFocus()
+                }
+                // Nothing lies left of the rail. Without this, LEFT reached the invisible fallback focus sink,
+                // which bounced focus back into the content onto a card in another row.
+                onExit = {
+                    if (requestedFocusDirection == FocusDirection.Left) cancelFocusChange()
                 }
             }
+            .focusGroup()
     ) {
         val scrollState = rememberScrollState()
         Column(

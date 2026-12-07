@@ -35,10 +35,16 @@ fun FocusRequester.requestFocusSafely(tag: String = FOCUS_TAG, target: String = 
 suspend fun FocusRequester.requestFocusWithRetries(
     tag: String = FOCUS_TAG,
     target: String = "Focus target",
-    delaysMs: LongArray = longArrayOf(50L, 100L, 200L, 400L)
+    delaysMs: LongArray = longArrayOf(50L, 100L, 200L, 400L),
+    /** Checked before each try: return false once the request is no longer wanted (focus moved on). */
+    stillWanted: () -> Boolean = { true }
 ): Boolean {
     for (delayMs in delaysMs) {
         delay(delayMs)
+        if (!stillWanted()) {
+            Log.d(tag, "$target focus request skipped: focus already moved")
+            return false
+        }
         if (requestFocusSafely(tag = tag, target = target)) return true
     }
     Log.d(tag, "$target focus request FAILED after all retries")

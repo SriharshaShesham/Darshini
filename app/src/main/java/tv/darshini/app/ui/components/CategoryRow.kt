@@ -5,7 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,108 +53,91 @@ fun <T : Any> CategoryRow(
         modifier = modifier
             .fillMaxWidth()
     ) {
-        if (onSeeAll != null) {
-            val seeAllFocusRequester = remember { FocusRequester() }
-            val syncFocusRequester = remember { FocusRequester() }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppSectionHeader(title = title)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TvClickableSurface(
-                        onClick = onSeeAll,
-                        modifier = Modifier
-                            .focusRequester(seeAllFocusRequester)
-                            .mouseClickable(
-                                focusRequester = seeAllFocusRequester,
-                                onClick = onSeeAll
-                            ),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = SurfaceElevated,
-                            focusedContainerColor = SurfaceHighlight,
-                            contentColor = Primary,
-                            focusedContentColor = OnSurface
-                        ),
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
-                        border = ClickableSurfaceDefaults.border(
-                            focusedBorder = Border(
-                                border = BorderStroke(2.dp, FocusBorder),
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                        ),
-                        cornerRadius = 999.dp
-                    ) {
-                        Text(
-                            text = stringResource(R.string.category_see_all),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                    if (onSync != null) {
-                        TvClickableSurface(
-                            onClick = onSync,
-                            modifier = Modifier
-                                .focusRequester(syncFocusRequester)
-                                .mouseClickable(
-                                    focusRequester = syncFocusRequester,
-                                    onClick = onSync
-                                ),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = SurfaceElevated,
-                                focusedContainerColor = SurfaceHighlight,
-                                contentColor = Primary,
-                                focusedContentColor = OnSurface
-                            ),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
-                            border = ClickableSurfaceDefaults.border(
-                                focusedBorder = Border(
-                                    border = BorderStroke(2.dp, FocusBorder),
-                                    shape = RoundedCornerShape(999.dp)
-                                )
-                            ),
-                            cornerRadius = 999.dp
-                        ) {
-                            Text(
-                                text = stringResource(R.string.category_sync),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            AppSectionHeader(
-                title = title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)
-            )
-        }
+        // Only the cards are focusable in a shelf. "See all" and "Sync" used to sit as small buttons between
+        // the title and the cards, so UP/DOWN landed on them or on cards depending on which was nearer;
+        // they are now tiles at the end of the row, so vertical moves always go card row to card row.
+        AppSectionHeader(
+            title = title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 2.dp)
+        )
 
         // Persist horizontal scroll per row (keyed by title) so returning from a detail
         // screen re-composes the opened tile and its FocusRequester can re-attach.
         val rowState = rememberSaveable(title, saver = LazyListState.Saver) { LazyListState() }
+        val focusMemory = LocalShelfFocusMemory.current
+        if (focusMemory != null && focusMemory.restorePending && focusMemory.row == title) {
+            // Back from a detail page: make sure the card the person opened is composed so it can take focus.
+            LaunchedEffect(title, items.size) {
+                val target = items.indices.firstOrNull { shelfItemKey(keySelector, items[it], it) == focusMemory.item }
+                if (target != null && rowState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+                    rowState.scrollToItem(target)
+                }
+            }
+        }
         LazyRow(
             state = rowState,
-            modifier = Modifier.focusRestorer(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.endOfShelfStop().focusRestorer(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(
+            itemsIndexed(
                 items = items,
-                key = keySelector,  // null = index-based keys (safe default)
-                contentType = resolvedContentTypeSelector
-            ) { item ->
-                itemContent(item)
+                key = keySelector?.let { selector -> { _, item -> selector(item) } },  // null = index-based keys
+                contentType = { _, item -> resolvedContentTypeSelector(item) }
+            ) { index, item ->
+                Box(modifier = Modifier.shelfFocusMemory(row = title, item = shelfItemKey(keySelector, item, index))) {
+                    itemContent(item)
+                }
+            }
+            if (onSeeAll != null && items.isNotEmpty()) {
+                item(key = "__category_row_see_all__", contentType = "category_row_action") {
+                    CategoryRowActionTile(label = stringResource(R.string.category_see_all), onClick = onSeeAll)
+                }
+            }
+            if (onSync != null && items.isNotEmpty()) {
+                item(key = "__category_row_sync__", contentType = "category_row_action") {
+                    CategoryRowActionTile(label = stringResource(R.string.category_sync), onClick = onSync)
+                }
             }
         }
     }
 }
 
+
+/** A trailing "See all"-style tile, so a shelf's actions sit in the row instead of between rows. */
+@Composable
+fun CategoryRowActionTile(label: String, onClick: () -> Unit) {
+    val focusRequester = remember { FocusRequester() }
+    TvClickableSurface(
+        onClick = onClick,
+        modifier = Modifier
+            .width(132.dp)
+            .height(96.dp)
+            .focusRequester(focusRequester)
+            .mouseClickable(focusRequester = focusRequester, onClick = onClick),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = SurfaceElevated,
+            focusedContainerColor = SurfaceHighlight,
+            contentColor = Primary,
+            focusedContentColor = OnSurface
+        ),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(
+                border = BorderStroke(2.dp, FocusBorder),
+                shape = RoundedCornerShape(18.dp)
+            )
+        ),
+        cornerRadius = 18.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(text = label, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+private fun <T : Any> shelfItemKey(keySelector: ((T) -> Any)?, item: T, index: Int): String =
+    keySelector?.invoke(item)?.toString() ?: "#$index"

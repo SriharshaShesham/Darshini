@@ -8,16 +8,18 @@ import android.media.tv.TvContract
 import android.net.Uri
 import android.provider.BaseColumns
 import android.util.Log
-import tv.darshini.app.MainActivity
 import tv.darshini.app.R
 import tv.darshini.app.device.isTelevisionDevice
-import tv.darshini.app.navigation.toPlayerNavigationRequest
 import tv.darshini.domain.model.ContentType
 import tv.darshini.domain.model.PlaybackHistory
 import tv.darshini.domain.repository.PlaybackHistoryRepository
 import tv.darshini.domain.repository.ProviderRepository
+import tv.darshini.data.preferences.PreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -27,16 +29,26 @@ import javax.inject.Singleton
 class WatchNextManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
-    private val providerRepository: ProviderRepository
+    private val providerRepository: ProviderRepository,
+    private val preferencesRepository: PreferencesRepository
 ) {
+
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Republish now, in the background (outlives the screen that asked, e.g. Settings). */
+    fun requestRefresh() {
+        backgroundScope.launch { refreshWatchNext() }
+    }
 
     suspend fun refreshWatchNext() = withContext(Dispatchers.IO) {
         if (!context.isTelevisionDevice()) return@withContext
         val activeProviderId = providerRepository.getActiveProvider().first()?.id
+        val enabled = activeProviderId != null &&
+            preferencesRepository.launcherRecommendationSettings(activeProviderId).first().showContinueWatching
         val historyEntries = selectWatchNextHistoryEntries(
             activeProviderId = activeProviderId,
             historyEntries = when {
-                activeProviderId == null -> emptyList()
+                activeProviderId == null || !enabled -> emptyList()
                 else -> playbackHistoryRepository
                     .getRecentlyWatchedByProvider(activeProviderId, limit = 40)
                     .first()
@@ -97,10 +109,12 @@ class WatchNextManager @Inject constructor(
     }
 
     private fun buildWatchNextValues(history: PlaybackHistory): ContentValues {
-        val launchIntent = Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(MainActivity.EXTRA_PLAYER_REQUEST, history.toPlayerNavigationRequest())
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val launchIntent = LauncherIntents.resumeIntent(
+            context = context,
+            contentType = history.contentType,
+            contentId = history.contentId,
+            providerId = history.providerId
+        )
 
         return ContentValues().apply {
             put(COLUMN_INTERNAL_PROVIDER_ID, watchNextKey(history))

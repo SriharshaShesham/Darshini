@@ -63,8 +63,11 @@ fun ChipRowSection(
     supportingTextMaxLines: Int = Int.MAX_VALUE,
     focusedContainerBoostWhenSelected: Boolean = false,
     firstItemFocusRequester: FocusRequester? = null,
+    /** Chip that receives [firstItemFocusRequester] (e.g. the one last pressed); the first chip when null. */
+    focusAnchorKey: String? = null,
 ) {
     if (chips.isEmpty()) return
+    val anchorKey = focusAnchorKey?.takeIf { key -> chips.any { it.key == key } } ?: chips.first().key
     val sounds = rememberTvInteractionSounds()
 
     Column(
@@ -100,7 +103,7 @@ fun ChipRowSection(
                 val isSelected = chip.key == selectedKey
                 var wasFocused by remember(chip.key) { mutableStateOf(false) }
                 val focusRequester = remember(chip.key) { FocusRequester() }
-                val isFirst = chip == chips.first()
+                val isFirst = chip.key == anchorKey
                 TvClickableSurface(
                     onClick = {
                         sounds.playSelect()

@@ -35,3 +35,20 @@ fun Modifier.suppressParentVerticalScroll(): Modifier = composed {
             }
         })
 }
+
+/**
+ * For a scrolling list nested inside another vertical scroller (e.g. a list inside a dialog body):
+ * keeps focus moves inside the list from also scrolling the outer container, which pushed the top of
+ * the list (and anything above it, like a search field) out of view and half-hid the focused row.
+ * The outer container is only asked to show this container's top edge.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.containNestedScrollIntoView(): Modifier =
+    this.bringIntoViewResponder(object : BringIntoViewResponder {
+        override fun calculateRectForParent(localRect: Rect): Rect =
+            Rect(localRect.left, 0f, localRect.right, 0f)
+
+        override suspend fun bringChildIntoView(localRect: () -> Rect?) {
+            // The inner list scrolls the child into view itself.
+        }
+    })

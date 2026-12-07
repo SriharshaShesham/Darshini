@@ -49,6 +49,8 @@ import tv.darshini.app.ui.design.AppColors.TextTertiary as OnSurfaceDim
 import androidx.compose.foundation.BorderStroke
 import tv.darshini.app.R
 import tv.darshini.app.ui.components.SearchInput
+import tv.darshini.app.ui.components.containNestedScrollIntoView
+import tv.darshini.app.ui.components.endOfShelfStop
 import tv.darshini.app.ui.components.SelectionChip
 import tv.darshini.app.ui.components.SelectionChipRow
 import tv.darshini.app.ui.components.dialogs.PremiumDialog
@@ -127,6 +129,9 @@ fun VodActionChipRow(
     selectedKey: String? = null,
     modifier: Modifier = Modifier,
     firstItemFocusRequester: FocusRequester? = null,
+    /** The chip last pressed: focus returns to it (not the first chip) when the person comes back. */
+    focusAnchorKey: String? = null,
+    onActionUsed: (String) -> Unit = {},
 ) {
     ChipRowSection(
         chips = actions.map { action ->
@@ -134,11 +139,15 @@ fun VodActionChipRow(
                 key = action.key,
                 label = action.label,
                 supportingText = action.detail,
-                onClick = action.onClick
+                onClick = {
+                    onActionUsed(action.key)
+                    action.onClick()
+                }
             )
         },
+        focusAnchorKey = focusAnchorKey,
         selectedKey = selectedKey,
-        modifier = modifier.focusRestorer(),
+        modifier = modifier.endOfShelfStop().focusRestorer(),
         contentPadding = PaddingValues(horizontal = 20.dp),
         chipHorizontalPadding = 14,
         supportingTextStyle = MaterialTheme.typography.labelSmall,
@@ -283,7 +292,10 @@ fun VodCategoryPickerDialog(
                     }
 
                     LazyColumn(
-                        modifier = Modifier.height(listHeight),
+                        modifier = Modifier
+                            .containNestedScrollIntoView()
+                            .height(listHeight),
+                        contentPadding = PaddingValues(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredCategories, key = { it.name }) { category ->

@@ -10,12 +10,9 @@ import android.media.tv.TvContract
 import android.net.Uri
 import android.provider.BaseColumns
 import android.util.Log
-import tv.darshini.app.MainActivity
 import tv.darshini.app.R
 import tv.darshini.app.device.isTelevisionDevice
 import tv.darshini.app.navigation.ExternalDestination
-import tv.darshini.app.navigation.PlayerNavigationRequest
-import tv.darshini.app.navigation.toPlayerNavigationRequest
 import tv.darshini.domain.model.ActiveLiveSource
 import tv.darshini.domain.model.ContentType
 import tv.darshini.domain.model.PlaybackHistory
@@ -25,11 +22,22 @@ import tv.darshini.domain.repository.MovieRepository
 import tv.darshini.domain.repository.PlaybackHistoryRepository
 import tv.darshini.domain.repository.ProviderRepository
 import tv.darshini.domain.repository.SeriesRepository
+import tv.darshini.data.preferences.PreferencesRepository
+import tv.darshini.domain.model.Movie
+import tv.darshini.domain.model.Series
 import tv.darshini.domain.usecase.GetRecommendations
 import tv.darshini.domain.usecase.GetContinueWatching
 import tv.darshini.domain.usecase.ContinueWatchingResult
 import tv.darshini.domain.usecase.RecommendationsResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -45,14 +53,22 @@ class LauncherRecommendationsManager @Inject constructor(
     private val providerRepository: ProviderRepository,
     private val combinedM3uRepository: CombinedM3uRepository,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
-    movieRepository: MovieRepository,
-    private val seriesRepository: SeriesRepository
+    private val movieRepository: MovieRepository,
+    private val seriesRepository: SeriesRepository,
+    private val preferencesRepository: PreferencesRepository
 ) {
     private val getRecommendations = GetRecommendations(movieRepository)
     private val getContinueWatching = GetContinueWatching(playbackHistoryRepository)
     private val refreshMutex = Mutex()
     @Volatile
     private var lastRefreshAtMs: Long = 0L
+
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Republish now, in the background (outlives the screen that asked, e.g. Settings). */
+    fun requestRefresh() {
+        backgroundScope.launch { refreshRecommendations(force = true) }
+    }
 
     suspend fun refreshRecommendations(force: Boolean = false) = withContext(Dispatchers.IO) {
         if (!context.isTelevisionDevice()) return@withContext
@@ -80,9 +96,15 @@ class LauncherRecommendationsManager @Inject constructor(
                     .values
                     .forEach(::deleteChannel)
 
+                // Launchers list an app's rows in row-id order, and many show only the first few items of
+                // the first rows. A row deleted while empty and re-created later gets a newer id and drops
+                // behind the others, so keep ids increasing in spec order (Continue watching, Movies,
+                // Series) by re-creating any row that would sit out of order.
+                var previousChannelId = Long.MIN_VALUE
                 specs.forEach { spec ->
                     if (spec.isDegraded) {
                         // Transient failure — preserve existing channel and programs unchanged.
+                        existingChannels[spec.key]?.let { previousChannelId = maxOf(previousChannelId, it) }
                         return@forEach
                     }
                     if (spec.programs.isEmpty()) {
@@ -90,7 +112,11 @@ class LauncherRecommendationsManager @Inject constructor(
                         return@forEach
                     }
 
-                    val channelId = existingChannels[spec.key] ?: insertChannel(spec) ?: return@forEach
+                    val existingId = existingChannels[spec.key]?.takeIf { id ->
+                        (id > previousChannelId).also { inOrder -> if (!inOrder) deleteChannel(id) }
+                    }
+                    val channelId = existingId ?: insertChannel(spec) ?: return@forEach
+                    previousChannelId = channelId
                     updateChannel(channelId, spec)
                     syncPrograms(channelId, spec)
                     requestChannelBrowsable(channelId)
@@ -130,7 +156,10 @@ class LauncherRecommendationsManager @Inject constructor(
     }
 
     private suspend fun buildChannelSpecs(provider: Provider): List<RecommendationChannelSpec> {
-        val continueWatching = when (val result = getContinueWatching(provider.id, limit = 12, requireResumePosition = true).first()) {
+        val settings = preferencesRepository.launcherRecommendationSettings(provider.id).first()
+        val continueWatching = if (!settings.showContinueWatching) emptyList() else when (
+            val result = getContinueWatching(provider.id, limit = 12, requireResumePosition = true).first()
+        ) {
             is ContinueWatchingResult.Items -> result.items
             ContinueWatchingResult.Degraded -> emptyList()
         }.map { history ->
@@ -139,7 +168,12 @@ class LauncherRecommendationsManager @Inject constructor(
                     title = history.title,
                     description = context.getString(R.string.saved_preset_watch_next),
                     posterArtUri = artworkUri(history.posterUrl),
-                    intentUri = buildPlayerIntent(history.toPlayerNavigationRequest()).toUri(Intent.URI_INTENT_SCHEME),
+                    intentUri = LauncherIntents.resumeIntent(
+                        context = context,
+                        contentType = history.contentType,
+                        contentId = history.contentId,
+                        providerId = history.providerId
+                    ).toUri(Intent.URI_INTENT_SCHEME),
                     weight = history.lastWatchedAt.toInt().coerceAtLeast(0),
                     durationMillis = history.totalDurationMs,
                     playbackPositionMillis = history.resumePositionMs,
@@ -147,7 +181,15 @@ class LauncherRecommendationsManager @Inject constructor(
                 )
             }
 
-        val recommendationsResult = getRecommendations(provider.id, limit = 12).first()
+        val recommendationsResult = when {
+            !settings.showMovies -> RecommendationsResult.Success(emptyList())
+            settings.movieCategoryIds.isNotEmpty() -> RecommendationsResult.Success(
+                interleave(settings.movieCategoryIds) { categoryId ->
+                    movieRepository.getMoviesByCategoryPreview(provider.id, categoryId, CHANNEL_SIZE)
+                }.distinctBy(Movie::id).take(CHANNEL_SIZE)
+            )
+            else -> getRecommendations(provider.id, limit = CHANNEL_SIZE).first()
+        }
         val recommendedMovies: List<RecommendationProgramSpec>?
         val recommendationsDegraded: Boolean
         when (recommendationsResult) {
@@ -158,17 +200,7 @@ class LauncherRecommendationsManager @Inject constructor(
                         title = movie.name,
                         description = movie.plot ?: movie.genre ?: provider.name,
                         posterArtUri = artworkUri(movie.posterUrl ?: movie.backdropUrl),
-                        intentUri = buildPlayerIntent(
-                            PlayerNavigationRequest(
-                                streamUrl = movie.streamUrl,
-                                title = movie.name,
-                                internalId = movie.id,
-                                categoryId = movie.categoryId,
-                                providerId = movie.providerId,
-                                contentType = ContentType.MOVIE.name,
-                                artworkUrl = movie.posterUrl ?: movie.backdropUrl
-                            )
-                        ).toUri(Intent.URI_INTENT_SCHEME),
+                        intentUri = LauncherIntents.movieIntent(context, movie.id).toUri(Intent.URI_INTENT_SCHEME),
                         weight = (TOP_MOVIE_WEIGHT_BASE - index).coerceAtLeast(0),
                         durationMillis = movie.durationSeconds.toLong() * 1000L,
                         playbackPositionMillis = movie.watchProgress,
@@ -183,15 +215,23 @@ class LauncherRecommendationsManager @Inject constructor(
             }
         }
 
-        val freshSeries = seriesRepository.getFreshPreview(provider.id, limit = 12)
-            .first()
+        val seriesSource: List<Series> = when {
+            !settings.showSeries -> emptyList()
+            settings.seriesCategoryIds.isNotEmpty() ->
+                interleave(settings.seriesCategoryIds) { categoryId ->
+                    seriesRepository.getSeriesByCategoryPreview(provider.id, categoryId, CHANNEL_SIZE)
+                }.distinctBy(Series::id).take(CHANNEL_SIZE)
+            else -> seriesRepository.getFreshPreview(provider.id, limit = CHANNEL_SIZE).first()
+        }
+        val freshSeries = seriesSource
             .mapIndexed { index, series ->
                 RecommendationProgramSpec(
                     key = "series:${series.id}",
                     title = series.name,
                     description = series.plot ?: series.genre ?: provider.name,
                     posterArtUri = artworkUri(series.posterUrl ?: series.backdropUrl),
-                    intentUri = buildDestinationIntent(
+                    intentUri = LauncherIntents.destinationIntent(
+                        context,
                         ExternalDestination.SeriesDetail(series.id)
                     ).toUri(Intent.URI_INTENT_SCHEME),
                     weight = (FRESH_SERIES_WEIGHT_BASE - index).coerceAtLeast(0),
@@ -201,13 +241,9 @@ class LauncherRecommendationsManager @Inject constructor(
                 )
             }
 
+        // Recommendations first: launchers feature an app's first rows (often only their first dozen items),
+        // and Continue watching already has its own place on the home screen through Watch Next.
         return listOf(
-            RecommendationChannelSpec(
-                key = CHANNEL_CONTINUE_WATCHING,
-                title = context.getString(R.string.tv_channel_continue_watching_title),
-                description = context.getString(R.string.tv_channel_continue_watching_description),
-                programs = continueWatching
-            ),
             RecommendationChannelSpec(
                 key = CHANNEL_TOP_MOVIES,
                 title = context.getString(R.string.tv_channel_recommended_movies_title),
@@ -220,8 +256,36 @@ class LauncherRecommendationsManager @Inject constructor(
                 title = context.getString(R.string.tv_channel_fresh_series_title),
                 description = context.getString(R.string.tv_channel_fresh_series_description, provider.name),
                 programs = freshSeries
+            ),
+            RecommendationChannelSpec(
+                key = CHANNEL_CONTINUE_WATCHING,
+                title = context.getString(R.string.tv_channel_continue_watching_title),
+                description = context.getString(R.string.tv_channel_continue_watching_description),
+                programs = continueWatching
             )
         )
+    }
+
+    /** Round-robin across the chosen categories so one big category does not crowd out the rest. */
+    private suspend fun <T> interleave(categoryIds: Set<Long>, load: (Long) -> Flow<List<T>>): List<T> {
+        // A category that was never opened has no titles stored yet: asking for it queues a background
+        // sync and returns empty at first. Wait (briefly) for that sync instead of publishing nothing.
+        val perCategory = coroutineScope {
+            categoryIds.map { id ->
+                async {
+                    runCatching {
+                        withTimeoutOrNull(CATEGORY_SYNC_WAIT_MS) { load(id).first { it.isNotEmpty() } }
+                    }.getOrNull().orEmpty()
+                }
+            }.awaitAll()
+        }
+        val out = ArrayList<T>()
+        var index = 0
+        while (perCategory.any { index < it.size }) {
+            perCategory.forEach { list -> list.getOrNull(index)?.let(out::add) }
+            index++
+        }
+        return out
     }
 
     private fun loadExistingChannels(): Map<String, Long> {
@@ -346,20 +410,8 @@ class LauncherRecommendationsManager @Inject constructor(
         ContentType.LIVE -> TvContract.PreviewPrograms.TYPE_CLIP
     }
 
-    private fun buildPlayerIntent(request: PlayerNavigationRequest): Intent =
-        Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(MainActivity.EXTRA_PLAYER_REQUEST, request)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-
-    private fun buildDestinationIntent(destination: ExternalDestination): Intent =
-        Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(MainActivity.EXTRA_EXTERNAL_DESTINATION, destination)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-
     private fun buildBrowseIntent(): Intent =
-        buildDestinationIntent(ExternalDestination.Home)
+        LauncherIntents.destinationIntent(context, ExternalDestination.Home)
 
     private fun requestChannelBrowsable(channelId: Long) {
         runCatching {
@@ -426,6 +478,8 @@ class LauncherRecommendationsManager @Inject constructor(
     private companion object {
         const val TAG = "LauncherRecommendations"
         const val MIN_REFRESH_INTERVAL_MS = 15 * 60 * 1000L
+        const val CHANNEL_SIZE = 12
+        const val CATEGORY_SYNC_WAIT_MS = 20_000L
         const val CHANNEL_CONTINUE_WATCHING = "streamvault_continue_watching"
         const val CHANNEL_TOP_MOVIES = "streamvault_top_movies"
         const val CHANNEL_FRESH_SERIES = "streamvault_fresh_series"

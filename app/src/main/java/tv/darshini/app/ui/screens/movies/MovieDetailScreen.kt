@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,11 +160,22 @@ private fun MovieDetailContent(
     val playButtonFocusRequester = remember { FocusRequester() }
     val onDownload: () -> Unit = { viewModel.downloadMovie(context) }
 
+    val detailListState = rememberLazyListState()
     LaunchedEffect(movie.id) {
         playButtonFocusRequester.requestFocusSafely(
             tag = "MovieDetailScreen",
             target = "Play button"
         )
+        // Focusing Play scrolls it into view, which cut off the title and poster above it. Put the page back
+        // at its top (or, if the hero is taller than the screen, at the hero's top) once Play has focus.
+        withFrameNanos { }
+        detailListState.scrollToItem(0)
+        withFrameNanos { }
+        val info = detailListState.layoutInfo
+        val hero = info.visibleItemsInfo.firstOrNull { it.index == 1 }
+        if (hero == null || hero.offset + hero.size > info.viewportEndOffset) {
+            detailListState.scrollToItem(1)
+        }
     }
 
     BoxWithConstraints(
@@ -205,6 +218,7 @@ private fun MovieDetailContent(
         )
 
         LazyColumn(
+            state = detailListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(24.dp)

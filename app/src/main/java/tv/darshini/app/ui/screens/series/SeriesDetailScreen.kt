@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import tv.darshini.app.ui.design.requestFocusWithRetries
@@ -194,18 +195,22 @@ private fun SeriesDetailContent(
             mutableStateOf(EPISODE_DETAIL_PAGE_SIZE)
         }
         val visibleEpisodes = selectedSeason?.episodes.orEmpty().take(visibleEpisodeLimit)
-        // Land D-pad focus on the episode to continue; without a target the TV focuses the sidebar.
+        // Open at the top of the page with focus on the hero's Resume / Play button, like a movie page.
+        // (Focusing the resume episode in the list scrolled the title and poster off screen.)
         val listState = rememberLazyListState()
-        val episodeFocusRequester = remember { FocusRequester() }
-        val focusEpisodeId = visibleEpisodes.firstOrNull { it.id == resumeEpisode?.id }?.id
-            ?: visibleEpisodes.firstOrNull()?.id
-        LaunchedEffect(series.id) {
-            val episodeIndex = visibleEpisodes.indexOfFirst { it.id == focusEpisodeId }
-            if (episodeIndex < 0) return@LaunchedEffect
-            // back button, header, seasons row (when present), episode-count title precede episodes
-            val headerItems = if (series.seasons.isNotEmpty()) 4 else 3
-            listState.scrollToItem(headerItems + episodeIndex)
-            episodeFocusRequester.requestFocusWithRetries(tag = "SeriesDetail", target = "Resume episode")
+        val playFocusRequester = remember { FocusRequester() }
+        val primaryEpisode = resumeEpisode ?: selectedSeason?.episodes?.firstOrNull()
+        LaunchedEffect(series.id, primaryEpisode != null) {
+            if (primaryEpisode == null) return@LaunchedEffect
+            playFocusRequester.requestFocusWithRetries(tag = "SeriesDetail", target = "Play button")
+            withFrameNanos { }
+            listState.scrollToItem(0)
+            withFrameNanos { }
+            val info = listState.layoutInfo
+            val hero = info.visibleItemsInfo.firstOrNull { it.index == 1 }
+            if (hero == null || hero.offset + hero.size > info.viewportEndOffset) {
+                listState.scrollToItem(1)
+            }
         }
 
         AsyncImage(
@@ -324,11 +329,12 @@ private fun SeriesDetailContent(
                                 maxLines = 5,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            resumeEpisode?.let { ep ->
-                                val hasProgress = ep.watchProgress > 5000L
+                            primaryEpisode?.let { ep ->
+                                val hasProgress = ep.id == resumeEpisode?.id && ep.watchProgress > 5000L
                                 SeriesDetailActions(
                                     series = series,
                                     resumeEpisode = ep,
+                                    playFocusRequester = playFocusRequester,
                                      hasProgress = hasProgress,
                                      onResumeClick = onResumeClick,
                                      onCopyUrl = { copyEpisodeUrl(ep) },
@@ -336,7 +342,7 @@ private fun SeriesDetailContent(
                                      onRemoveFromHistory = onRemoveFromHistory
                                  )
                             }
-                            if (resumeEpisode == null) {
+                            if (primaryEpisode == null) {
                                 SeriesDetailFavoriteAction(series = series, onToggleFavorite = onToggleFavorite)
                             }
                         }
@@ -411,11 +417,12 @@ private fun SeriesDetailContent(
                                 maxLines = 5,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            resumeEpisode?.let { ep ->
-                                val hasProgress = ep.watchProgress > 5000L
+                            primaryEpisode?.let { ep ->
+                                val hasProgress = ep.id == resumeEpisode?.id && ep.watchProgress > 5000L
                                 SeriesDetailActions(
                                     series = series,
                                     resumeEpisode = ep,
+                                    playFocusRequester = playFocusRequester,
                                      hasProgress = hasProgress,
                                      onResumeClick = onResumeClick,
                                      onCopyUrl = { copyEpisodeUrl(ep) },
@@ -423,7 +430,7 @@ private fun SeriesDetailContent(
                                      onRemoveFromHistory = onRemoveFromHistory
                                  )
                             }
-                            if (resumeEpisode == null) {
+                            if (primaryEpisode == null) {
                                 SeriesDetailFavoriteAction(series = series, onToggleFavorite = onToggleFavorite)
                             }
                         }
@@ -476,11 +483,6 @@ private fun SeriesDetailContent(
                 items(visibleEpisodes, key = { it.id }) { episode ->
                     EpisodeItem(
                         episode = episode,
-                        modifier = if (episode.id == focusEpisodeId) {
-                            Modifier.focusRequester(episodeFocusRequester)
-                        } else {
-                            Modifier
-                        },
                         fallbackImageUrl = fallbackCover,
                         onClick = { onEpisodeClick(episode) },
                         onCopyUrl = { copyEpisodeUrl(episode) },
@@ -550,6 +552,7 @@ private fun SeriesVersionSelector(
 private fun SeriesDetailActions(
     series: Series,
     resumeEpisode: Episode,
+    playFocusRequester: FocusRequester,
     hasProgress: Boolean,
     onResumeClick: (Episode) -> Unit,
     onCopyUrl: () -> Unit,
@@ -559,6 +562,7 @@ private fun SeriesDetailActions(
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         TvButton(
             onClick = { onResumeClick(resumeEpisode) },
+            modifier = Modifier.focusRequester(playFocusRequester),
             colors = ButtonDefaults.colors(
                 containerColor = AppColors.Brand,
                 contentColor = Color.White,

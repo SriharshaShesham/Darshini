@@ -118,6 +118,9 @@ class PreferencesRepository @Inject constructor(
         val APP_TIME_FORMAT = stringPreferencesKey("app_time_format")
         val LIVE_TV_CHANNEL_MODE = stringPreferencesKey("live_tv_channel_mode")
         val SHOW_LIVE_SOURCE_SWITCHER = booleanPreferencesKey("show_live_source_switcher")
+        val LAUNCHER_SHOW_CONTINUE_WATCHING = booleanPreferencesKey("launcher_show_continue_watching")
+        val LAUNCHER_SHOW_MOVIES = booleanPreferencesKey("launcher_show_movies")
+        val LAUNCHER_SHOW_SERIES = booleanPreferencesKey("launcher_show_series")
         val USE_SIDE_NAVIGATION = booleanPreferencesKey("use_side_navigation")
         val SYNC_ON_START_SECTIONS = stringPreferencesKey("sync_on_start_sections")
         val SHOW_ALL_CHANNELS_CATEGORY = booleanPreferencesKey("show_all_channels_category")
@@ -1365,6 +1368,43 @@ class PreferencesRepository @Inject constructor(
         }
     }
 
+    // ── Android TV home-screen recommendations ─────────────────────────
+    // Which rows Darshini publishes to the launcher, and which categories feed them. Category ids are
+    // provider-specific, so the category choice is stored per provider; an empty choice means "automatic".
+
+    fun launcherRecommendationSettings(providerId: Long): Flow<LauncherRecommendationSettings> =
+        context.dataStore.data.map { preferences ->
+            LauncherRecommendationSettings(
+                showContinueWatching = preferences[PreferencesKeys.LAUNCHER_SHOW_CONTINUE_WATCHING] ?: true,
+                showMovies = preferences[PreferencesKeys.LAUNCHER_SHOW_MOVIES] ?: true,
+                showSeries = preferences[PreferencesKeys.LAUNCHER_SHOW_SERIES] ?: true,
+                movieCategoryIds = decodeIdSet(preferences[launcherCategoriesKey(providerId, ContentType.MOVIE)]),
+                seriesCategoryIds = decodeIdSet(preferences[launcherCategoriesKey(providerId, ContentType.SERIES)])
+            )
+        }
+
+    suspend fun setLauncherRowEnabled(row: LauncherRecommendationRow, enabled: Boolean) {
+        val key = when (row) {
+            LauncherRecommendationRow.CONTINUE_WATCHING -> PreferencesKeys.LAUNCHER_SHOW_CONTINUE_WATCHING
+            LauncherRecommendationRow.MOVIES -> PreferencesKeys.LAUNCHER_SHOW_MOVIES
+            LauncherRecommendationRow.SERIES -> PreferencesKeys.LAUNCHER_SHOW_SERIES
+        }
+        context.dataStore.edit { preferences -> preferences[key] = enabled }
+    }
+
+    suspend fun setLauncherCategoryIds(providerId: Long, type: ContentType, categoryIds: Set<Long>) {
+        val key = launcherCategoriesKey(providerId, type)
+        context.dataStore.edit { preferences ->
+            if (categoryIds.isEmpty()) preferences.remove(key) else preferences[key] = categoryIds.joinToString(",")
+        }
+    }
+
+    private fun launcherCategoriesKey(providerId: Long, type: ContentType) =
+        stringPreferencesKey("launcher_recs_categories_${providerId}_${type.name.lowercase()}")
+
+    private fun decodeIdSet(encoded: String?): Set<Long> =
+        encoded?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.toSet().orEmpty()
+
     fun getLastLiveCategoryId(providerId: Long): Flow<Long?> {
         val key = longPreferencesKey("last_live_category_id_$providerId")
         return context.dataStore.data.map { preferences ->
@@ -2461,4 +2501,16 @@ data class DatabaseMaintenanceSnapshot(
     val epgProgrammeRows: Long,
     val playbackHistoryRows: Long,
     val favoriteRows: Long
+)
+
+
+enum class LauncherRecommendationRow { CONTINUE_WATCHING, MOVIES, SERIES }
+
+/** What Darshini publishes to the Android TV home screen. Empty category sets mean "pick automatically". */
+data class LauncherRecommendationSettings(
+    val showContinueWatching: Boolean = true,
+    val showMovies: Boolean = true,
+    val showSeries: Boolean = true,
+    val movieCategoryIds: Set<Long> = emptySet(),
+    val seriesCategoryIds: Set<Long> = emptySet()
 )

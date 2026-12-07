@@ -23,6 +23,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
+import tv.darshini.app.ui.components.endOfShelfStop
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.collectAsState
@@ -152,7 +154,22 @@ fun DashboardScreen(
                 }
             }
 
+            val shelfFocusMemory = tv.darshini.app.ui.components.rememberShelfFocusMemory()
+            val dashboardListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val headerItemCount = (if (uiState.isLoading && orderedSections.isEmpty()) 1 else 0) +
+                (if (uiState.providerWarnings.isNotEmpty()) 1 else 0)
+            // Back from a detail page: the saved scroll is lost while the shelves reload, so scroll back to the
+            // shelf the person left from; the card itself then takes focus (see shelfFocusMemory).
+            LaunchedEffect(orderedSections, shelfFocusMemory.restorePending) {
+                if (!shelfFocusMemory.restorePending) return@LaunchedEffect
+                val sectionIndex = orderedSections.indexOfFirst { it.storageValue == shelfFocusMemory.section }
+                if (sectionIndex >= 0) dashboardListState.scrollToItem(headerItemCount + sectionIndex)
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                tv.darshini.app.ui.components.LocalShelfFocusMemory provides shelfFocusMemory
+            ) {
             androidx.compose.foundation.lazy.LazyColumn(
+                state = dashboardListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
@@ -178,6 +195,11 @@ fun DashboardScreen(
                 }
 
                 items(orderedSections, key = { it.storageValue }) { section ->
+                    Box(
+                        modifier = Modifier.onFocusChanged {
+                            if (it.hasFocus) shelfFocusMemory.section = section.storageValue
+                        }
+                    ) {
                     when (section) {
                     AppHomeDashboardShelf.LIVE_SHORTCUTS -> DashboardShortcutRow(
                         title = stringResource(R.string.dashboard_live_shortcuts),
@@ -299,6 +321,8 @@ fun DashboardScreen(
                         MovieCard(movie = movie, onClick = { onMovieClick(movie) })
                     }
                 }
+                    }
+            }
             }
             }
         }
@@ -892,36 +916,15 @@ private fun FavoriteChannelsRow(
     onChannelClick: (Channel) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
-            )
-            TvClickableSurface(
-                onClick = onSeeAll,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Primary.copy(alpha = 0.12f),
-                    focusedContainerColor = Primary.copy(alpha = 0.22f),
-                    contentColor = TextTertiary
-                )
-            ) {
-                Text(
-                    text = stringResource(R.string.category_see_all),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)
+        )
 
         LazyRow(
+            modifier = Modifier.endOfShelfStop(),
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -929,6 +932,12 @@ private fun FavoriteChannelsRow(
                 FavoriteChannelLogoCard(
                     channel = channel,
                     onClick = { onChannelClick(channel) }
+                )
+            }
+            item(key = "__favorite_channels_see_all__") {
+                tv.darshini.app.ui.components.CategoryRowActionTile(
+                    label = stringResource(R.string.category_see_all),
+                    onClick = onSeeAll
                 )
             }
         }

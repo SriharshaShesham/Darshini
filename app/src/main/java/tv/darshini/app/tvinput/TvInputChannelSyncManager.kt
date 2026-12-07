@@ -9,9 +9,8 @@ import android.content.Intent
 import android.media.tv.TvContract
 import android.provider.BaseColumns
 import android.util.Log
-import tv.darshini.app.MainActivity
 import tv.darshini.app.device.isTelevisionDevice
-import tv.darshini.app.navigation.PlayerNavigationRequest
+import tv.darshini.app.tv.LauncherIntents
 import tv.darshini.domain.model.Channel
 import tv.darshini.domain.model.Program
 import tv.darshini.domain.repository.ChannelRepository
@@ -236,22 +235,9 @@ class TvInputChannelSyncManager @Inject constructor(
         put(PROGRAM_COLUMN_INTERNAL_PROVIDER_DATA, "${providerId}:${channel.id}:${program.startTime}")
     }
 
+    // Stored as an intent: URI, which drops Serializable extras: carry only the channel id (see LauncherIntents).
     private fun buildChannelIntent(channel: Channel): Intent =
-        Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(
-                MainActivity.EXTRA_PLAYER_REQUEST,
-                PlayerNavigationRequest(
-                    streamUrl = channel.streamUrl,
-                    title = channel.name,
-                    channelId = channel.epgChannelId,
-                    internalId = channel.id,
-                    categoryId = channel.categoryId,
-                    providerId = channel.providerId,
-                    contentType = "LIVE"
-                )
-            )
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        LauncherIntents.liveIntent(context, channel.id)
 
     private fun deleteManagedChannels() {
         loadExistingChannels().values.forEach(::deleteChannel)

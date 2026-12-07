@@ -87,6 +87,10 @@ internal fun LazyListScope.settingsUiSection(
         }
     }
 
+    item {
+        LauncherRecommendationsSettingsCard()
+    }
+
     // Automatic sync — Sync Content cadence + (for Every launch) per-section selection.
     item {
         Spacer(modifier = Modifier.height(8.dp))
