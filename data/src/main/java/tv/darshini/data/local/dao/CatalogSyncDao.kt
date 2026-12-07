@@ -532,6 +532,13 @@ interface CatalogSyncDao {
                 WHERE stage.session_id = :sessionId
                   AND stage.provider_id = :providerId
                   AND stage.stream_id = movies.stream_id
+            ),
+            added_at = (
+                SELECT stage.added_at
+                FROM movie_import_stage AS stage
+                WHERE stage.session_id = :sessionId
+                  AND stage.provider_id = :providerId
+                  AND stage.stream_id = movies.stream_id
             )
         WHERE provider_id = :providerId
           AND EXISTS (
@@ -540,7 +547,11 @@ interface CatalogSyncDao {
               WHERE stage.session_id = :sessionId
                 AND stage.provider_id = :providerId
                 AND stage.stream_id = movies.stream_id
-                AND movies.sync_fingerprint != stage.sync_fingerprint
+                AND (
+                    movies.sync_fingerprint != stage.sync_fingerprint
+                    -- Older builds updated the fingerprint without added_at; repair those rows too.
+                    OR movies.added_at != stage.added_at
+                )
           )
         """
     )

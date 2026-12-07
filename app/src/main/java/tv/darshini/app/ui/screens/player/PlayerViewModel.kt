@@ -863,7 +863,8 @@ class PlayerViewModel @Inject constructor(
                     message = "This channel requires DRM support that is not available. " +
                         "Your subscription may not include this content.",
                     recoveryType = PlayerRecoveryType.DRM,
-                    actions = buildRecoveryActions(PlayerRecoveryType.DRM)
+                    actions = buildRecoveryActions(PlayerRecoveryType.DRM),
+                    isTerminal = true
                 )
                 return@launch
             }
@@ -873,7 +874,8 @@ class PlayerViewModel @Inject constructor(
                 showPlayerNotice(
                     message = resolvePlaybackErrorMessage(error),
                     recoveryType = recoveryType,
-                    actions = buildRecoveryActions(recoveryType)
+                    actions = buildRecoveryActions(recoveryType),
+                    isTerminal = true
                 )
                 return@launch
             }
@@ -908,7 +910,8 @@ class PlayerViewModel @Inject constructor(
                         programHasArchive = _currentProgram.value?.hasArchive == true
                     ),
                     recoveryType = PlayerRecoveryType.CATCH_UP,
-                    actions = buildRecoveryActions(PlayerRecoveryType.CATCH_UP)
+                    actions = buildRecoveryActions(PlayerRecoveryType.CATCH_UP),
+                    isTerminal = true
                 )
                 return@launch
             }
@@ -958,7 +961,8 @@ class PlayerViewModel @Inject constructor(
                 showPlayerNotice(
                     message = resolvePlaybackErrorMessage(error),
                     recoveryType = recoveryType,
-                    actions = buildRecoveryActions(recoveryType)
+                    actions = buildRecoveryActions(recoveryType),
+                    isTerminal = true
                 )
             }
         }

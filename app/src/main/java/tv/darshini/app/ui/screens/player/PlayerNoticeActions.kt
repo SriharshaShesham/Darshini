@@ -46,13 +46,16 @@ internal fun PlayerViewModel.showPlayerNotice(
     recoveryType: PlayerRecoveryType = PlayerRecoveryType.UNKNOWN,
     actions: List<PlayerNoticeAction> = emptyList(),
     durationMs: Long = playerNoticeTimeoutMs,
-    isRetryNotice: Boolean = false
+    isRetryNotice: Boolean = false,
+    isTerminal: Boolean = false
 ) {
     // Error/recovery notices are logged rather than shown. On a TV they cover the picture during
     // the exact moment playback is already struggling, and the viewer can do nothing useful with
     // them — recovery is automatic either way. Deliberate informational notices (sleep timer,
     // catch-up availability, blocked notifications) carry no recovery type and still surface.
-    if (isRetryNotice || recoveryType != PlayerRecoveryType.UNKNOWN || actions.isNotEmpty()) {
+    // Terminal notices are the exception: recovery has given up, so without one the viewer is
+    // left on a silent, paused black screen with no way to retry.
+    if (!isTerminal && (isRetryNotice || recoveryType != PlayerRecoveryType.UNKNOWN || actions.isNotEmpty())) {
         Log.w(
             "PlayerNotice",
             "suppressed type=$recoveryType retry=$isRetryNotice actions=${actions.joinToString(",")} message=$message"
@@ -66,6 +69,8 @@ internal fun PlayerViewModel.showPlayerNotice(
         actions = actions.distinct(),
         isRetryNotice = isRetryNotice
     )
+    // A terminal notice stays until dismissed or acted on; timing it out restores the black screen.
+    if (isTerminal) return
     playerNoticeHideJob = viewModelScope.launch {
         delay(durationMs)
         if (_playerNotice.value?.message == message) {
