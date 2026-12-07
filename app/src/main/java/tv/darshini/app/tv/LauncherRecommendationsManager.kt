@@ -55,7 +55,8 @@ class LauncherRecommendationsManager @Inject constructor(
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     private val movieRepository: MovieRepository,
     private val seriesRepository: SeriesRepository,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val episodeLabels: LauncherEpisodeLabels
 ) {
     private val getRecommendations = GetRecommendations(movieRepository)
     private val getContinueWatching = GetContinueWatching(playbackHistoryRepository)
@@ -177,7 +178,8 @@ class LauncherRecommendationsManager @Inject constructor(
                     weight = history.lastWatchedAt.toInt().coerceAtLeast(0),
                     durationMillis = history.totalDurationMs,
                     playbackPositionMillis = history.resumePositionMs,
-                    contentType = history.contentType
+                    contentType = history.contentType,
+                    episodeLabel = episodeLabels.labelFor(history)
                 )
             }
 
@@ -401,6 +403,7 @@ class LauncherRecommendationsManager @Inject constructor(
         put(PREVIEW_COLUMN_INTERNAL_PROVIDER_ID, spec.key)
         put(PREVIEW_COLUMN_LAST_PLAYBACK_POSITION_MILLIS, spec.playbackPositionMillis)
         put(PREVIEW_COLUMN_DURATION_MILLIS, spec.durationMillis)
+        spec.episodeLabel?.putInto(this)
     }
 
     private fun previewProgramType(contentType: ContentType): Int = when (contentType) {
@@ -472,7 +475,9 @@ class LauncherRecommendationsManager @Inject constructor(
         val weight: Int,
         val durationMillis: Long,
         val playbackPositionMillis: Long,
-        val contentType: ContentType
+        val contentType: ContentType,
+        /** Episodes in Continue watching: series name, season, episode and episode title. */
+        val episodeLabel: LauncherEpisodeLabel? = null
     )
 
     private companion object {

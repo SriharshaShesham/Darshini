@@ -30,7 +30,8 @@ class WatchNextManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     private val providerRepository: ProviderRepository,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val episodeLabels: LauncherEpisodeLabels
 ) {
 
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -108,7 +109,7 @@ class WatchNextManager @Inject constructor(
         }.orEmpty()
     }
 
-    private fun buildWatchNextValues(history: PlaybackHistory): ContentValues {
+    private suspend fun buildWatchNextValues(history: PlaybackHistory): ContentValues {
         val launchIntent = LauncherIntents.resumeIntent(
             context = context,
             contentType = history.contentType,
@@ -127,6 +128,8 @@ class WatchNextManager @Inject constructor(
             put(COLUMN_DURATION_MILLIS, history.totalDurationMs)
             put(COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS, history.lastWatchedAt)
             put(COLUMN_WATCH_NEXT_TYPE, TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+            // Episodes: series name as the title, season/episode/episode title on the second line.
+            episodeLabels.labelFor(history)?.putInto(this)
         }
     }
 
