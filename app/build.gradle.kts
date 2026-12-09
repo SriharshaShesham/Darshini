@@ -62,8 +62,8 @@ android {
         applicationId = "tv.darshini.app"
         minSdk = 25
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.9"
+        versionCode = 26
+        versionName = "1.9.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"tv.darshini.app\"")
         buildConfigField("String", "OFFICIAL_SIGNING_CERT_SHA256", "\"$officialSigningCertSha256\"")
