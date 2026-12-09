@@ -85,6 +85,8 @@ class SeriesRepositoryImpl @Inject constructor(
         const val DETAIL_REFRESH_TTL_MILLIS = 14L * 24L * 60L * 60L * 1000L
         const val IN_PROGRESS_DETAIL_REFRESH_TTL_MILLIS = 6L * 60L * 60L * 1000L
         const val XTREAM_DETAIL_HYDRATION_TIMEOUT_MILLIS = 25_000L
+        /** 2026-12-09 03:00 UTC, when 1.9.1 shipped: episode lists saved before it may lack episodes. */
+        const val LENIENT_EPISODE_INFO_FIX_AT_MILLIS = 1_796_785_200_000L
         const val CACHE_STATE_SUMMARY_ONLY = "SUMMARY_ONLY"
         const val CACHE_STATE_DETAIL_HYDRATED = "DETAIL_HYDRATED"
         val DETAIL_YEAR_REGEX = Regex("""(19|20)\d{2}""")
@@ -1675,6 +1677,9 @@ class SeriesRepositoryImpl @Inject constructor(
     private fun SeriesEntity.hasFreshXtreamDetails(now: Long = System.currentTimeMillis()): Boolean {
         if (cacheState == CACHE_STATE_SUMMARY_ONLY) return false
         if (detailHydratedAt <= 0L) return false
+        // Saved before episodes with an empty `info` ([]) were accepted: those lists can be missing
+        // whole seasons, so load each such series once more.
+        if (detailHydratedAt < LENIENT_EPISODE_INFO_FIX_AT_MILLIS) return false
         if (remoteStaleAt > 0L) return false
         // Provider bumped last_modified (new episodes) after we cached the episode list. Xtream sends
         // epoch seconds; ponytail: values already in millis are passed through by magnitude.

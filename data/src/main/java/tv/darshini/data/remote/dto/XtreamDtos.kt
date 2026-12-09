@@ -142,7 +142,7 @@ data class XtreamEpisode(
     @SerialName("added") @Serializable(with = LenientNullableStringSerializer::class) val added: String? = null,
     @SerialName("season") @Serializable(with = LenientIntSerializer::class) val season: Int = 0,
     @SerialName("direct_source") @Serializable(with = LenientNullableStringSerializer::class) val directSource: String? = null,
-    @SerialName("info") val info: XtreamEpisodeInfo? = null
+    @SerialName("info") @Serializable(with = LenientEpisodeInfoSerializer::class) val info: XtreamEpisodeInfo? = null
 )
 
 @Serializable
@@ -159,8 +159,8 @@ data class XtreamEpisodeInfo(
 
 @Serializable
 data class XtreamVodInfoResponse(
-    @SerialName("info") val info: XtreamVodInfo? = null,
-    @SerialName("movie_data") val movieData: XtreamVodMovieData? = null
+    @SerialName("info") @Serializable(with = LenientVodInfoSerializer::class) val info: XtreamVodInfo? = null,
+    @SerialName("movie_data") @Serializable(with = LenientVodMovieDataSerializer::class) val movieData: XtreamVodMovieData? = null
 )
 
 @Serializable

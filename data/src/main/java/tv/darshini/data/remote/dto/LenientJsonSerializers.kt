@@ -11,6 +11,7 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
@@ -151,6 +152,30 @@ object LenientNullableStringListSerializer : KSerializer<List<String>?> {
         }
     }
 }
+
+/**
+ * A nested detail object that some panels send as `[]`, `""` or `false` when it is empty (PHP encodes an
+ * empty array that way). Anything that is not a JSON object, or does not decode, becomes null instead of
+ * failing the parent: an episode with no details must still be listed and playable.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+open class LenientObjectSerializer<T : Any>(private val delegate: KSerializer<T>) : KSerializer<T?> {
+    override val descriptor: SerialDescriptor = delegate.descriptor.nullable
+
+    override fun deserialize(decoder: Decoder): T? {
+        val jsonDecoder = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val element = jsonDecoder.decodeJsonElement() as? JsonObject ?: return null
+        return runCatching { jsonDecoder.json.decodeFromJsonElement(delegate, element) }.getOrNull()
+    }
+
+    override fun serialize(encoder: Encoder, value: T?) {
+        if (value == null) encoder.encodeNull() else delegate.serialize(encoder, value)
+    }
+}
+
+object LenientEpisodeInfoSerializer : LenientObjectSerializer<XtreamEpisodeInfo>(XtreamEpisodeInfo.serializer())
+object LenientVodInfoSerializer : LenientObjectSerializer<XtreamVodInfo>(XtreamVodInfo.serializer())
+object LenientVodMovieDataSerializer : LenientObjectSerializer<XtreamVodMovieData>(XtreamVodMovieData.serializer())
 
 object XtreamSeriesInfoResponseSerializer : KSerializer<XtreamSeriesInfoResponse> {
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("XtreamSeriesInfoResponse") {
