@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -191,26 +192,38 @@ private fun SeriesDetailContent(
             PaddingValues(horizontal = 56.dp, vertical = 36.dp)
         }
         val posterWidth = if (compactLayout) 132.dp else 220.dp
+        val primaryEpisode = resumeEpisode ?: selectedSeason?.episodes?.firstOrNull()
+        // Episode to focus when the page opens: the one to continue, if it is in the season on screen.
+        val focusEpisodeIndex = selectedSeason?.episodes.orEmpty()
+            .indexOfFirst { it.id == resumeEpisode?.id }
+            .coerceAtLeast(0)
         var visibleEpisodeLimit by remember(selectedSeason?.seasonNumber) {
-            mutableStateOf(EPISODE_DETAIL_PAGE_SIZE)
+            // Show enough of the season that the episode to continue is in the list.
+            mutableStateOf(maxOf(EPISODE_DETAIL_PAGE_SIZE, focusEpisodeIndex + 1))
         }
         val visibleEpisodes = selectedSeason?.episodes.orEmpty().take(visibleEpisodeLimit)
-        // Open at the top of the page with focus on the hero's Resume / Play button, like a movie page.
-        // (Focusing the resume episode in the list scrolled the title and poster off screen.)
+        val focusEpisodeId = visibleEpisodes.getOrNull(focusEpisodeIndex)?.id
         val listState = rememberLazyListState()
         val playFocusRequester = remember { FocusRequester() }
-        val primaryEpisode = resumeEpisode ?: selectedSeason?.episodes?.firstOrNull()
-        LaunchedEffect(series.id, primaryEpisode != null) {
-            if (primaryEpisode == null) return@LaunchedEffect
-            playFocusRequester.requestFocusWithRetries(tag = "SeriesDetail", target = "Play button")
-            withFrameNanos { }
-            listState.scrollToItem(0)
+        val episodeFocusRequester = remember { FocusRequester() }
+        // Open with focus on the next episode to watch. Scroll so the season chips sit at the top with the
+        // episode below them; an episode far down the season is scrolled to a third of the way down instead.
+        LaunchedEffect(series.id, focusEpisodeId != null) {
+            if (focusEpisodeId == null) return@LaunchedEffect
+            // Items before the episodes: back button, header, seasons row (when present), episode-count title.
+            val seasonsItemIndex = 2
+            val firstEpisodeItemIndex = if (series.seasons.isNotEmpty()) 4 else 3
+            val episodeItemIndex = firstEpisodeItemIndex + focusEpisodeIndex
+            listState.scrollToItem(if (series.seasons.isNotEmpty()) seasonsItemIndex else firstEpisodeItemIndex - 1)
             withFrameNanos { }
             val info = listState.layoutInfo
-            val hero = info.visibleItemsInfo.firstOrNull { it.index == 1 }
-            if (hero == null || hero.offset + hero.size > info.viewportEndOffset) {
-                listState.scrollToItem(1)
+            val target = info.visibleItemsInfo.firstOrNull { it.index == episodeItemIndex }
+            if (target == null || target.offset + target.size > info.viewportEndOffset) {
+                listState.scrollToItem(episodeItemIndex)
+                withFrameNanos { }
+                listState.scrollBy(-(listState.layoutInfo.viewportSize.height / 3f))
             }
+            episodeFocusRequester.requestFocusWithRetries(tag = "SeriesDetail", target = "Next episode")
         }
 
         AsyncImage(
@@ -483,6 +496,11 @@ private fun SeriesDetailContent(
                 items(visibleEpisodes, key = { it.id }) { episode ->
                     EpisodeItem(
                         episode = episode,
+                        modifier = if (episode.id == focusEpisodeId) {
+                            Modifier.focusRequester(episodeFocusRequester)
+                        } else {
+                            Modifier
+                        },
                         fallbackImageUrl = fallbackCover,
                         onClick = { onEpisodeClick(episode) },
                         onCopyUrl = { copyEpisodeUrl(episode) },
