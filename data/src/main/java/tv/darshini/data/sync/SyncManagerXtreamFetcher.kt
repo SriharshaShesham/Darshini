@@ -13,7 +13,6 @@ import tv.darshini.domain.model.Channel
 import tv.darshini.domain.model.Movie
 import tv.darshini.domain.model.Provider
 import tv.darshini.domain.model.Series
-import tv.darshini.domain.sync.PlaybackActivitySignal
 import kotlin.system.measureTimeMillis
 
 private const val XTREAM_FETCHER_TAG = "SyncManager"
@@ -24,17 +23,6 @@ internal class SyncManagerXtreamFetcher(
     private val xtreamSupport: SyncManagerXtreamSupport,
     private val sanitizeThrowableMessage: (Throwable?) -> String
 ) {
-    // Workers only check playback when they start, so a sync already running when playback begins
-    // kept firing a catalog request every few hundred ms at the stream's server. Xtream panels cap
-    // concurrent connections, and a stream over the cap gets an error body instead of video.
-    // Waits before the request timeout starts, so the pause can't be mistaken for a slow request.
-    private suspend fun awaitPlaybackIdle(kind: String, category: XtreamCategory) {
-        if (!PlaybackActivitySignal.isActive) return
-        Log.i(XTREAM_FETCHER_TAG, "Pausing Xtream $kind sync at '${category.categoryName}': playback active")
-        PlaybackActivitySignal.awaitIdle()
-        Log.i(XTREAM_FETCHER_TAG, "Resuming Xtream $kind sync: playback stopped")
-    }
-
     suspend fun fetchLiveCategoryOutcome(
         provider: Provider,
         api: XtreamProvider,
@@ -42,7 +30,6 @@ internal class SyncManagerXtreamFetcher(
         stageBatchSize: Int? = null,
         onMappedBatch: (suspend (List<Channel>) -> Unit)? = null
     ): TimedCategoryOutcome<Channel> {
-        awaitPlaybackIdle("live", category)
         val endpoint = XtreamUrlFactory.buildPlayerApiUrl(
             serverUrl = provider.serverUrl,
             username = provider.username,
@@ -153,7 +140,6 @@ internal class SyncManagerXtreamFetcher(
         category: XtreamCategory,
         previewLimit: Int? = null
     ): TimedCategoryOutcome<Movie> {
-        awaitPlaybackIdle("movie", category)
         var rawStreams: List<XtreamStream> = emptyList()
         var categoryFailure: Throwable? = null
         val elapsedMs = measureTimeMillis {
@@ -210,7 +196,6 @@ internal class SyncManagerXtreamFetcher(
         category: XtreamCategory,
         previewLimit: Int? = null
     ): TimedCategoryOutcome<Series> {
-        awaitPlaybackIdle("series", category)
         var rawSeries: List<XtreamSeriesItem> = emptyList()
         var categoryFailure: Throwable? = null
         val elapsedMs = measureTimeMillis {

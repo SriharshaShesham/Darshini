@@ -17,7 +17,6 @@ import dagger.hilt.components.SingletonComponent
 import tv.darshini.domain.manager.DriveAuthState
 import tv.darshini.domain.manager.DriveBackupSyncManager
 import tv.darshini.domain.model.DriveSyncCadence
-import tv.darshini.domain.sync.PlaybackActivitySignal
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
@@ -40,10 +39,6 @@ class DriveBackupWorker(
     }
 
     override suspend fun doWork(): Result {
-        if (PlaybackActivitySignal.isActive) {
-            Log.d(TAG, "Deferring Drive backup: playback active")
-            return Result.retry()
-        }
         return try {
             val driveManager = EntryPointAccessors
                 .fromApplication(applicationContext, DriveBackupWorkerEntryPoint::class.java)
