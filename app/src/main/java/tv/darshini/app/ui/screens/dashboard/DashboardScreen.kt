@@ -32,6 +32,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import tv.darshini.app.ui.components.shelfHeaderActionsEntry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -916,29 +920,36 @@ private fun FavoriteChannelsRow(
     onChannelClick: (Channel) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)
+        val actionsFocus = remember { tv.darshini.app.ui.components.ShelfHeaderActionsFocus() }
+        tv.darshini.app.ui.components.ShelfHeader(
+            title = title,
+            onSeeAll = onSeeAll.takeIf { channels.isNotEmpty() },
+            onSync = null,
+            focus = actionsFocus,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)
         )
 
         LazyRow(
-            modifier = Modifier.endOfShelfStop(),
+            modifier = Modifier
+                .endOfShelfStop()
+                .focusRequester(actionsFocus.row)
+                .focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(channels, key = { it.id }) { channel ->
-                FavoriteChannelLogoCard(
-                    channel = channel,
-                    onClick = { onChannelClick(channel) }
-                )
-            }
-            item(key = "__favorite_channels_see_all__") {
-                tv.darshini.app.ui.components.CategoryRowActionTile(
-                    label = stringResource(R.string.category_see_all),
-                    onClick = onSeeAll
-                )
+            itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
+                Box(
+                    modifier = Modifier.shelfHeaderActionsEntry(
+                        actionsFocus.takeIf { index == 0 }
+                    )
+                ) {
+                    FavoriteChannelLogoCard(
+                        channel = channel,
+                        onClick = { onChannelClick(channel) }
+                    )
+                }
             }
         }
     }
