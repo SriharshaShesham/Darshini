@@ -19,7 +19,9 @@ class ProviderSyncStateReaderImpl @Inject constructor(
         xtreamIndexJobDao.observeForProvider(providerId).map { jobs ->
             jobs.any { job ->
                 job.section in setOf("MOVIE", "SERIES") &&
-                    job.state in setOf("QUEUED", "RUNNING", "PARTIAL", "STALE", "FAILED_RETRYABLE")
+                    // Only work that is actually queued or running; PARTIAL/STALE/FAILED_RETRYABLE can sit for hours
+                    // and kept search saying "Still indexing…" with nothing running.
+                    job.state in setOf("QUEUED", "RUNNING")
             }
         }
 }

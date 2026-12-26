@@ -807,6 +807,7 @@ class SyncManager @Inject constructor(
                                     )
                                     else -> 0
                                 }
+                                rebuildSearchIndex(contentType)
                                 categoryDao.updateIsPartialSync(provider.id, categoryId, contentType.name, isPartial = false)
                             }
                             is CategoryFetchOutcome.Failure -> {
@@ -2427,6 +2428,7 @@ class SyncManager @Inject constructor(
             if (contentType == ContentType.MOVIE && restoreMovieWatchProgressPending) {
                 movieDao.restoreWatchProgress(provider.id)
             }
+            rebuildSearchIndex(contentType)
         }
     }
 
@@ -3221,6 +3223,18 @@ class SyncManager @Inject constructor(
         }
     }
 
+    // Index passes write titles straight into movies/series, which have no FTS triggers (see MIGRATION_39_40), so
+    // search would miss them until the next full sync. Rebuild the search index once at the end of each pass.
+    private suspend fun rebuildSearchIndex(contentType: ContentType) {
+        runCatching {
+            when (contentType) {
+                ContentType.MOVIE -> catalogSyncDao.rebuildMovieFts()
+                ContentType.SERIES -> catalogSyncDao.rebuildSeriesFts()
+                else -> Unit
+            }
+        }.onFailure { Log.w(TAG, "Search index rebuild failed for ${contentType.name}", it) }
+    }
+
     private suspend fun processXtreamSummaryIndexSection(
         provider: Provider,
         api: XtreamProvider,
@@ -3465,6 +3479,7 @@ class SyncManager @Inject constructor(
             if (contentType == ContentType.MOVIE && restoreMovieWatchProgressPending) {
                 movieDao.restoreWatchProgress(provider.id)
             }
+            rebuildSearchIndex(contentType)
         }
     }
 

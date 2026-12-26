@@ -46,6 +46,9 @@ class StreamVaultApp : Application(), SingletonImageLoader.Factory {
     lateinit var preferencesRepository: PreferencesRepository
 
     @Inject
+    lateinit var databaseMaintenanceManager: tv.darshini.data.sync.DatabaseMaintenanceManager
+
+    @Inject
     lateinit var gitHubReleaseChecker: GitHubReleaseChecker
 
     @Inject
@@ -125,6 +128,10 @@ class StreamVaultApp : Application(), SingletonImageLoader.Factory {
                 this@StreamVaultApp,
                 preferencesRepository.driveSyncCadence.first()
             )
+        }
+        applicationScope.launch {
+            // Heal a search index that lost titles, so search finds everything in the catalog.
+            databaseMaintenanceManager.repairSearchIndexIfStale()
         }
         XtreamIndexWorker.enqueuePeriodic(this)
         XtreamIndexWorker.enqueueLaunchStaleCheck(this)

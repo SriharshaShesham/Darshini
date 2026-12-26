@@ -1200,7 +1200,7 @@ class SeriesRepositoryImpl @Inject constructor(
         )
         val includeProtected = if (preferencesRepository.parentalControlLevel.first() >= 3) 0 else 1
         val pageLimit = query.limit + 1
-        val rows = query.categoryId?.let { categoryId ->
+        val ftsRows = query.categoryId?.let { categoryId ->
             seriesDao.searchByCategoryPage(
                 providerId = query.providerId,
                 categoryId = categoryId,
@@ -1220,6 +1220,18 @@ class SeriesRepositoryImpl @Inject constructor(
             limit = pageLimit,
             offset = query.offset
         )
+        // FTS can miss titles written since the last search-index rebuild. Inside a category the set is small, so fall
+        // back to a plain name match there; across the whole library a LIKE scan is too slow on TV hardware.
+        val categoryId = query.categoryId
+        val rows = if (ftsRows.isEmpty() && categoryId != null) {
+            seriesDao.searchByCategoryFallback(query.providerId, categoryId, normalizedSearch.toSqlLikePattern(), SEARCH_OVERSAMPLE_LIMIT)
+                .first()
+                .filter { includeProtected != 0 || !it.isUserProtected }
+                .drop(query.offset)
+                .take(pageLimit)
+        } else {
+            ftsRows
+        }
         val hasMore = rows.size > query.limit
         val favoriteIds = favoriteDao.getAllByType(query.providerId, ContentType.SERIES.name)
             .first()

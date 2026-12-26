@@ -29,7 +29,28 @@ class DatabaseMaintenanceManager @Inject constructor(
     private val syncManager: SyncManager
 ) {
 
+    /**
+     * Movies and series are written without FTS triggers (MIGRATION_39_40), and an upsert that replaces a row gives it a
+     * new id, so the search index slowly loses titles. Rebuild an index that has any title missing; the check is a
+     * cheap anti-join against the FTS docsize table.
+     */
+    suspend fun repairSearchIndexIfStale() = withContext(Dispatchers.IO) {
+        listOf("movies" to "movies_fts", "series" to "series_fts", "channels" to "channels_fts").forEach { (table, fts) ->
+            runCatching {
+                val db = database.openHelper.writableDatabase
+                val missing = db.query(
+                    "SELECT COUNT(*) FROM $table t WHERE NOT EXISTS (SELECT 1 FROM ${fts}_docsize d WHERE d.docid = t.id)"
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
+                if (missing > 0L) {
+                    Log.i(TAG, "Search index $fts is missing $missing rows; rebuilding")
+                    db.execSQL("INSERT INTO $fts($fts) VALUES('rebuild')")
+                }
+            }.onFailure { Log.w(TAG, "Search index check failed for $fts", it) }
+        }
+    }
+
     suspend fun runDailyMaintenance(now: Long = System.currentTimeMillis()): MaintenanceReport = withContext(Dispatchers.IO) {
+        repairSearchIndexIfStale()
         val oldProgramThreshold = now - programRetentionMillis()
         searchHistoryDao.pruneOlderThan(now - SEARCH_HISTORY_RETENTION_MILLIS)
         val deletedExpiredReminders = programReminderDao.deleteExpired(now - PROGRAM_REMINDER_RETENTION_MILLIS)

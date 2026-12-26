@@ -64,11 +64,9 @@ class SearchContent @Inject constructor(
             providerSyncStateReader.observeBackgroundIndexingActive(providerId)
         ) { searchResult, indexWorkActive ->
             val (result, searchDegraded) = searchResult
-            val indexingActive = when (providerSyncStateReader.currentSyncState(providerId)) {
-                is SyncState.Syncing,
-                is SyncState.Partial -> true
-                else -> false
-            }
+            // Partial is a finished sync with some sections missing, not one in progress: counting it kept
+            // "Still indexing…" up long after syncing stopped.
+            val indexingActive = providerSyncStateReader.currentSyncState(providerId) is SyncState.Syncing
             SearchContentResult(
                 channels = result.channels,
                 movies = result.movies,
