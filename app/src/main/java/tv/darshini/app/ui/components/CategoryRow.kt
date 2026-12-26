@@ -59,8 +59,8 @@ fun <T : Any> CategoryRow(
         modifier = modifier
             .fillMaxWidth()
     ) {
-        // "See all" and "Sync" sit to the right of the title. They can only be reached by pressing UP from the
-        // first card, so moving between shelves with UP/DOWN always goes card row to card row.
+        // "See all" and "Sync" sit right after the title. UP from any card in the shelf goes to them; moving DOWN
+        // from the shelf above skips them and lands on the cards.
         val hasActions = items.isNotEmpty() && (onSeeAll != null || onSync != null)
         val actionsFocus = remember { ShelfHeaderActionsFocus() }
         ShelfHeader(
@@ -90,6 +90,7 @@ fun <T : Any> CategoryRow(
             state = rowState,
             modifier = Modifier
                 .endOfShelfStop()
+                .shelfHeaderActionsRow(actionsFocus.takeIf { hasActions })
                 .focusRequester(actionsFocus.row)
                 .focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -104,7 +105,7 @@ fun <T : Any> CategoryRow(
                 Box(
                     modifier = Modifier
                         .shelfFocusMemory(row = title, item = shelfItemKey(keySelector, item, index))
-                        .shelfHeaderActionsEntry(actionsFocus.takeIf { hasActions && index == 0 })
+                        .shelfHeaderActionsEntry(actionsFocus.takeIf { hasActions })
                 ) {
                     itemContent(item)
                 }
@@ -115,31 +116,29 @@ fun <T : Any> CategoryRow(
 
 
 /**
- * Focus wiring for a shelf's header actions ("See all", "Sync"): they are focusable only while focus is on the
- * shelf's first card or on the actions themselves, so UP/DOWN between shelves skips them. UP from the first card
- * goes to them, and DOWN from them returns to the card last focused in the shelf.
+ * Focus wiring for a shelf's header actions ("See all", "Sync"): they are focusable only while focus is in the
+ * shelf's cards or on the actions themselves, so DOWN from the shelf above skips them. UP from any card goes to
+ * them, and DOWN from them returns to the card last focused in the shelf.
  */
 @Stable
 class ShelfHeaderActionsFocus {
     val firstAction = FocusRequester()
     val secondAction = FocusRequester()
     val row = FocusRequester()
-    var firstCardFocused by mutableStateOf(false)
+    var rowFocused by mutableStateOf(false)
     var actionsFocused by mutableStateOf(false)
-    val reachable: Boolean get() = firstCardFocused || actionsFocused
+    val reachable: Boolean get() = rowFocused || actionsFocused
 }
 
-/** Put on the shelf's first card; [focus] null leaves the card unchanged. */
-fun Modifier.shelfHeaderActionsEntry(focus: ShelfHeaderActionsFocus?): Modifier =
-    if (focus == null) {
-        this
-    } else {
-        this
-            .onFocusChanged { focus.firstCardFocused = it.hasFocus }
-            .focusProperties { up = focus.firstAction }
-    }
+/** Put on the shelf's LazyRow, before its focusRequester; [focus] null leaves it unchanged. */
+fun Modifier.shelfHeaderActionsRow(focus: ShelfHeaderActionsFocus?): Modifier =
+    if (focus == null) this else this.onFocusChanged { focus.rowFocused = it.hasFocus }
 
-/** A shelf title with its "See all" / "Sync" pills on the right. */
+/** Put on each card in the shelf so UP goes to the header actions; [focus] null leaves the card unchanged. */
+fun Modifier.shelfHeaderActionsEntry(focus: ShelfHeaderActionsFocus?): Modifier =
+    if (focus == null) this else this.focusProperties { up = focus.firstAction }
+
+/** A shelf title followed by its "See all" / "Sync" pills. */
 @Composable
 fun ShelfHeader(
     title: String,
@@ -150,10 +149,10 @@ fun ShelfHeader(
 ) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppSectionHeader(title = title, modifier = Modifier.weight(1f))
+        AppSectionHeader(title = title, modifier = Modifier.weight(1f, fill = false))
         val actions = listOfNotNull(
             onSeeAll?.let { stringResource(R.string.category_see_all) to it },
             onSync?.let { stringResource(R.string.category_sync) to it }

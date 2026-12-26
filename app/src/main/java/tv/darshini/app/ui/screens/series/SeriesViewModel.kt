@@ -1,6 +1,8 @@
 package tv.darshini.app.ui.screens.series
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import tv.darshini.app.ui.screens.vod.VodCategoryMemory
 import androidx.lifecycle.viewModelScope
 import tv.darshini.app.ui.model.applyProviderCategoryDisplayPreferences
 import tv.darshini.app.ui.model.VodViewMode
@@ -80,9 +82,20 @@ class SeriesViewModel @Inject constructor(
     private val favoriteRepository: FavoriteRepository,
     private val getContinueWatching: GetContinueWatching,
     private val getCustomCategories: GetCustomCategories,
-    private val parentalControlManager: ParentalControlManager
+    private val parentalControlManager: ParentalControlManager,
+    private val savedStateHandle: SavedStateHandle,
+    private val categoryMemory: VodCategoryMemory
 ) : ViewModel() {
+    // Category to reopen once the catalog has loaded: the one open before the app restarted (saved state)
+    // or before this screen was rebuilt (category memory).
+    private var pendingRestoredCategory: String? =
+        savedStateHandle.get<String>(SELECTED_CATEGORY_KEY) ?: categoryMemory.get(VodCategoryMemory.SERIES)
+    private val restoredFocusedId: Long? =
+        savedStateHandle.get<Long>(FOCUSED_TITLE_KEY) ?: categoryMemory.getFocused(VodCategoryMemory.SERIES)
+
     private companion object {
+        const val SELECTED_CATEGORY_KEY = "selected_category"
+        const val FOCUSED_TITLE_KEY = "focused_title"
         const val UNCATEGORIZED = "Uncategorized"
         const val MIN_SEARCH_QUERY_LENGTH = 2
         const val FAVORITE_ID_FETCH_BUFFER = 80
@@ -292,6 +305,15 @@ class SeriesViewModel @Inject constructor(
                             hasMorePreviewRows = result.hasMorePreviewRows,
                             errorMessage = null
                         )
+                    }
+                    pendingRestoredCategory?.let { pending ->
+                        if (!result.isLoadingPreviewRows) {
+                            pendingRestoredCategory = null
+                            if (_uiState.value.selectedCategory == null) {
+                                restoredFocusedId?.let { id -> _uiState.update { it.copy(lastFocusedSeriesId = id) } }
+                                selectCategory(pending)
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -513,6 +535,8 @@ class SeriesViewModel @Inject constructor(
     }
 
     fun selectCategory(categoryName: String?) {
+        savedStateHandle[SELECTED_CATEGORY_KEY] = categoryName
+        categoryMemory.set(VodCategoryMemory.SERIES, categoryName)
         _previewBatchSize.value = INITIAL_PREVIEW_BATCH_SIZE
         activeProviderId?.let { providerId ->
             parentalControlManager.retainUnlockedCategory(
@@ -544,6 +568,9 @@ class SeriesViewModel @Inject constructor(
         val providerId = activeProviderId ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingPreviewRows = true) }
+            if (providerRepository.isProviderSyncBusy(providerId)) {
+                _uiState.update { it.copy(userMessage = "Waiting for background sync to finish…") }
+            }
             val result = providerRepository.syncSingleCategory(
                 providerId = providerId,
                 contentType = ContentType.SERIES,
@@ -590,6 +617,8 @@ class SeriesViewModel @Inject constructor(
 
     fun rememberFocusedSeries(seriesId: Long) {
         _uiState.update { it.copy(lastFocusedSeriesId = seriesId) }
+        savedStateHandle[FOCUSED_TITLE_KEY] = seriesId
+        categoryMemory.setFocused(VodCategoryMemory.SERIES, seriesId)
     }
 
     fun removeFromContinueWatching(history: PlaybackHistory) {

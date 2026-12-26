@@ -1,5 +1,6 @@
 package tv.darshini.data.sync
 
+import java.util.concurrent.atomic.AtomicInteger
 import android.content.Context
 import android.util.Log
 import tv.darshini.data.local.DatabaseTransactionRunner
@@ -230,6 +231,7 @@ class SyncManager @Inject constructor(
     val syncState: StateFlow<SyncState> = syncStateTracker.aggregateState
     val syncStatesByProvider: StateFlow<Map<Long, SyncState>> = syncStateTracker.statesByProvider
     private val providerSyncMutexes = ConcurrentHashMap<Long, Mutex>()
+    private val providerLockWaiters = ConcurrentHashMap<Long, AtomicInteger>()
     private val providerStalkerSummaryMutexes = ConcurrentHashMap<Long, Mutex>()
     private val providerStalkerIndexSectionMutexes = ConcurrentHashMap<String, Mutex>()
     private val providerStalkerFetchSemaphores = ConcurrentHashMap<Long, Semaphore>()
@@ -291,21 +293,45 @@ class SyncManager @Inject constructor(
     /** Returns true if any provider sync mutex is currently held (used by DatabaseMaintenanceManager). */
     fun isAnySyncActive(): Boolean = isAnySyncMutexLocked()
 
+    fun isProviderSyncBusy(providerId: Long): Boolean = providerSyncMutexes[providerId]?.isLocked == true
+
     private fun isAnySyncMutexLocked(): Boolean =
         providerSyncMutexes.values.any { it.isLocked } ||
+            providerLockWaiters.values.any { it.get() > 0 } ||
             providerEpgMutexes.values.any { it.isLocked }
 
+    // The provider lock is taken outside syncAdmissionMutex: a sync waiting its turn for one provider must not hold
+    // the admission mutex, or every other lock (EPG, other providers) stalls behind it. Waiters are counted under the
+    // admission mutex, so runWhenNoSyncActive still sees a sync that is about to start.
     private suspend fun <T> withProviderLock(providerId: Long, block: suspend () -> T): T {
-        val mutex = syncAdmissionMutex.withLock {
-            providerSyncMutexes.computeIfAbsent(providerId) { Mutex() }.also { providerMutex ->
-                providerMutex.lock()
-            }
+        val (mutex, waiters) = syncAdmissionMutex.withLock {
+            val waiters = providerLockWaiters.computeIfAbsent(providerId) { AtomicInteger(0) }
+            waiters.incrementAndGet()
+            providerSyncMutexes.computeIfAbsent(providerId) { Mutex() } to waiters
+        }
+        try {
+            mutex.lock()
+        } finally {
+            waiters.decrementAndGet()
         }
         try {
             return block()
         } finally {
             mutex.unlock()
         }
+    }
+
+    /**
+     * Called by long jobs between steps while they hold the provider lock: when another sync is waiting (a category
+     * Sync pressed by the user), hand it the lock and take it back after. Mutex is fair, so the waiter runs first.
+     */
+    private suspend fun yieldProviderLockIfContended(providerId: Long) {
+        val waiters = providerLockWaiters[providerId] ?: return
+        if (waiters.get() <= 0) return
+        val mutex = providerSyncMutexes[providerId] ?: return
+        if (!mutex.isLocked) return
+        mutex.unlock()
+        mutex.lock()
     }
 
     private suspend fun <T> withProviderEpgLock(providerId: Long, block: suspend () -> T): T {
@@ -3309,6 +3335,7 @@ class SyncManager @Inject constructor(
         }
 
         for (workItem in workItems) {
+            yieldProviderLockIfContended(provider.id)
             val category = workItem.category
             if (category.categoryId in hiddenCategoryIds) {
                 if (workItem.advancesCursor) completedCategories++

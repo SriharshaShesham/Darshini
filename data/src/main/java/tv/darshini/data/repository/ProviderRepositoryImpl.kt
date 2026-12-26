@@ -746,6 +746,8 @@ class ProviderRepositoryImpl @Inject constructor(
         return syncManager.syncSingleCategory(providerId, contentType, categoryId)
     }
 
+    override fun isProviderSyncBusy(providerId: Long): Boolean = syncManager.isProviderSyncBusy(providerId)
+
     override suspend fun getProgramsForLiveStream(
         providerId: Long,
         streamId: Long,

@@ -93,6 +93,8 @@ interface ProviderRepository {
         contentType: ContentType,
         categoryId: Long
     ): Result<Unit>
+    /** True while a sync holds this provider, so a new sync for it has to wait its turn. */
+    fun isProviderSyncBusy(providerId: Long): Boolean = false
     suspend fun getProgramsForLiveStream(
         providerId: Long,
         streamId: Long,

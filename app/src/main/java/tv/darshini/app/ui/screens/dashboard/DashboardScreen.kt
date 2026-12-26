@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import tv.darshini.app.ui.components.shelfHeaderActionsEntry
+import tv.darshini.app.ui.components.shelfHeaderActionsRow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -934,16 +935,15 @@ private fun FavoriteChannelsRow(
         LazyRow(
             modifier = Modifier
                 .endOfShelfStop()
+                .shelfHeaderActionsRow(actionsFocus)
                 .focusRequester(actionsFocus.row)
                 .focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
+            itemsIndexed(channels, key = { _, channel -> channel.id }) { _, channel ->
                 Box(
-                    modifier = Modifier.shelfHeaderActionsEntry(
-                        actionsFocus.takeIf { index == 0 }
-                    )
+                    modifier = Modifier.shelfHeaderActionsEntry(actionsFocus)
                 ) {
                     FavoriteChannelLogoCard(
                         channel = channel,
