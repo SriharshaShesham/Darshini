@@ -138,6 +138,14 @@ fun SeriesScreen(
         previousSelectedCategory = uiState.selectedCategory
         if (prev != uiState.selectedCategory) {
             snapshotFlow { uiState.selectedCategory == null || !uiState.isLoadingSelectedCategory }.first { it }
+            // Backing out of a category: wait for its shelf to load (it may be far down the list) so focus lands on
+            // its tile, not on the top chips.
+            val returning = uiState.returnFocusCategory
+            if (uiState.selectedCategory == null && returning != null) {
+                kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                    snapshotFlow { uiState.seriesByCategory[returning].orEmpty().isNotEmpty() }.first { it }
+                }
+            }
             initialContentFocusRequester.requestFocusWithRetries(tag = "SeriesScreen", target = "Category transition")
         }
     }
@@ -474,8 +482,18 @@ private fun SeriesVodContent(
             .toList()
     }
     // Restore focus to the series the user opened on back-nav — see MoviesScreen.
-    val restoreTargetId = uiState.lastFocusedSeriesId?.takeIf { id ->
-        catEntries.any { entry -> entry.value.any { it.id == id } }
+    // Backing out of a category: focus that category's shelf, on the title last opened if it is in the shelf,
+    // else on its first tile.
+    val returnRowIndex = uiState.returnFocusCategory?.let { name ->
+        catEntries.indexOfFirst { it.key == name }.takeIf { it >= 0 }
+    }
+    val restoreTargetId = if (returnRowIndex != null) {
+        val rowItems = catEntries[returnRowIndex].value
+        rowItems.firstOrNull { it.id == uiState.lastFocusedSeriesId }?.id ?: rowItems.firstOrNull()?.id
+    } else {
+        uiState.lastFocusedSeriesId?.takeIf { id ->
+            catEntries.any { entry -> entry.value.any { it.id == id } }
+        }
     }
     val categoryOptions = remember(visibleCategoryNames, uiState.categoryCounts, categoryByName, uiState.parentalControlLevel, uiState.unlockedCategoryIds) {
         visibleCategoryNames.map { name ->
@@ -532,6 +550,20 @@ private fun SeriesVodContent(
 
     val previewListState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
         androidx.compose.foundation.lazy.LazyListState()
+    }
+    // While a category is open, park the (hidden) shelf list at that category's shelf, so that backing out shows
+    // the page already there instead of opening at the top and scrolling down.
+    val anchorRowIndex = (uiState.selectedCategory ?: uiState.returnFocusCategory)?.let { name ->
+        catEntries.indexOfFirst { it.key == name }.takeIf { it >= 0 }
+    }
+    LaunchedEffect(anchorRowIndex, uiState.selectedCategory == null) {
+        val rowIndex = anchorRowIndex ?: return@LaunchedEffect
+        if (uiState.searchQuery.isNotBlank()) return@LaunchedEffect
+        val leadingItems = 1 +
+            (if (continueWatching.isNotEmpty()) 1 else 0) +
+            (if (favoriteSeries.isNotEmpty()) 1 else 0) +
+            (if (freshSeries.isNotEmpty()) 1 else 0)
+        previewListState.requestScrollToItem(leadingItems + rowIndex)
     }
 
     if (uiState.selectedCategory == null) {

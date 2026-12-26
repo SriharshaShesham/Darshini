@@ -535,9 +535,20 @@ class SeriesViewModel @Inject constructor(
     }
 
     fun selectCategory(categoryName: String?) {
+        val closingCategory = _uiState.value.selectedCategory.takeIf { categoryName == null }
+        _uiState.update { it.copy(returnFocusCategory = closingCategory) }
         savedStateHandle[SELECTED_CATEGORY_KEY] = categoryName
         categoryMemory.set(VodCategoryMemory.SERIES, categoryName)
-        _previewBatchSize.value = INITIAL_PREVIEW_BATCH_SIZE
+        // Load enough preview rows to include this category's shelf while the category is open, so that backing out
+        // can open the page already at that shelf.
+        val returnIndex = (categoryName ?: closingCategory)?.let { name ->
+            _uiState.value.providerCategories.indexOfFirst { it.name == name }
+        } ?: -1
+        _previewBatchSize.value = if (returnIndex >= INITIAL_PREVIEW_BATCH_SIZE) {
+            (returnIndex / INITIAL_PREVIEW_BATCH_SIZE + 1) * INITIAL_PREVIEW_BATCH_SIZE
+        } else {
+            INITIAL_PREVIEW_BATCH_SIZE
+        }
         activeProviderId?.let { providerId ->
             parentalControlManager.retainUnlockedCategory(
                 providerId = providerId,
@@ -616,7 +627,7 @@ class SeriesViewModel @Inject constructor(
     }
 
     fun rememberFocusedSeries(seriesId: Long) {
-        _uiState.update { it.copy(lastFocusedSeriesId = seriesId) }
+        _uiState.update { it.copy(lastFocusedSeriesId = seriesId, returnFocusCategory = null) }
         savedStateHandle[FOCUSED_TITLE_KEY] = seriesId
         categoryMemory.setFocused(VodCategoryMemory.SERIES, seriesId)
     }
@@ -1377,6 +1388,8 @@ data class SeriesUiState(
     val libraryLensRows: Map<SeriesLibraryLens, List<Series>> = emptyMap(),
     val selectedCategory: String? = null,
     val lastFocusedSeriesId: Long? = null,
+    /** Category the user just backed out of; its shelf gets focus on the way back. */
+    val returnFocusCategory: String? = null,
     val selectedCategoryItems: List<Series> = emptyList(),
     val selectedCategoryLoadedCount: Int = 0,
     val selectedCategoryTotalCount: Int = 0,
